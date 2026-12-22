@@ -1,0 +1,76 @@
+{
+  "model": "m",
+  "instructions": "sys",
+  "input": [
+    {
+      "role": "user",
+      "content": "修好测试"
+    },
+    {
+      "type": "reasoning",
+      "id": "rs_1",
+      "summary": [],
+      "encrypted_content": "gAAA"
+    },
+    {
+      "type": "message",
+      "role": "assistant",
+      "status": "completed",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "看一下",
+          "annotations": []
+        }
+      ],
+      "id": "msg_1",
+      "phase": "commentary"
+    },
+    {
+      "type": "function_call",
+      "call_id": "call_1",
+      "name": "bash",
+      "arguments": "{\"command\": \"ls\"}",
+      "id": "fc_call_1"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "call_1",
+      "output": "f\n[exit code 0 · 0.0s]"
+    },
+    {
+      "role": "user",
+      "content": "[trot] turn 1 · context 100 tokens"
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "name": "bash",
+      "description": "Run a command with bash and return its combined stdout and stderr, followed by its exit code and duration. Every call starts a new shell in the project directory, with no stdin. When the output is long, the middle is left out and the path of a file with the full output is given.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The command to run."
+          },
+          "timeout": {
+            "type": "number",
+            "description": "Seconds to wait before the command and everything it started are killed. Default 120; there is no upper limit."
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "strict": false
+    }
+  ],
+  "stream": true,
+  "store": false,
+  "max_output_tokens": 4096,
+  "reasoning": {
+    "effort": "high"
+  }
+}

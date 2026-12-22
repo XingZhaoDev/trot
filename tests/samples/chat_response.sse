@@ -1,0 +1,26 @@
+: OPENROUTER PROCESSING
+
+data: {"id":"gen-1","object":"chat.completion.chunk","created":1766350000,"model":"example/model","choices":[{"index":0,"delta":{"role":"assistant","content":"","reasoning_details":[{"type":"reasoning.text","index":0,"text":"Look "}]},"finish_reason":null}]}
+
+data: {"id":"gen-1","object":"chat.completion.chunk","created":1766350000,"model":"example/model","choices":[{"index":0,"delta":{"content":"","reasoning_details":[{"type":"reasoning.text","index":0,"text":"first."}]},"finish_reason":null}]}
+
+data: {"id":"gen-1","object":"chat.completion.chunk","created":1766350000,"model":"example/model","choices":[{"index":0,"delta":{"content":"","reasoning_details":[{"type":"reasoning.text","index":0,"text":"","signature":"c2ln"}]},"finish_reason":null}]}
+
+data: {"id":"gen-1","object":"chat.completion.chunk","created":1766350000,"model":"example/model","choices":[{"index":0,"delta":{"content":"先看一下"},"finish_reason":null}]}
+
+: OPENROUTER PROCESSING
+
+data: {"id":"gen-1","object":"chat.completion.chunk","created":1766350000,"model":"example/model","choices":[{"index":0,"delta":{"content":" 😀 files."},"finish_reason":null}]}
+
+data: {"id":"gen-1","object":"chat.completion.chunk","created":1766350000,"model":"example/model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","type":"function","function":{"name":"bash","arguments":""}}]},"finish_reason":null}]}
+
+data: {"id":"gen-1","object":"chat.completion.chunk","created":1766350000,"model":"example/model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"comm"}}]},"finish_reason":null}]}
+
+data: {"id":"gen-1","object":"chat.completion.chunk","created":1766350000,"model":"example/model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"and\": \"ls\"}"}},{"index":1,"id":"call_b","type":"function","function":{"name":"bash","arguments":"{\"command\": \"pwd\"}"}}]},"finish_reason":null}]}
+
+data: {"id":"gen-1","object":"chat.completion.chunk","created":1766350000,"model":"example/model","choices":[{"index":0,"delta":{"content":""},"finish_reason":"tool_calls","native_finish_reason":"tool_use"}]}
+
+data: {"id":"gen-1","object":"chat.completion.chunk","created":1766350000,"model":"example/model","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}],"usage":{"prompt_tokens":1200,"completion_tokens":80,"total_tokens":1280,"cost":0.0048,"prompt_tokens_details":{"cached_tokens":1000,"cache_write_tokens":50},"completion_tokens_details":{"reasoning_tokens":12}}}
+
+data: [DONE]
+

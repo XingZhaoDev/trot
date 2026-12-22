@@ -1,0 +1,69 @@
+{
+  "model": "m",
+  "messages": [
+    {
+      "role": "system",
+      "content": "sys"
+    },
+    {
+      "role": "user",
+      "content": "修好测试"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_a",
+          "type": "function",
+          "function": {
+            "name": "bash",
+            "arguments": "{\"command\": \"ls\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_a",
+      "content": "f\n[exit code 0 · 0.0s]"
+    },
+    {
+      "role": "user",
+      "content": "[trot] turn 1 · context 100 tokens"
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "bash",
+        "description": "Run a command with bash and return its combined stdout and stderr, followed by its exit code and duration. Every call starts a new shell in the project directory, with no stdin. When the output is long, the middle is left out and the path of a file with the full output is given.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string",
+              "description": "The command to run."
+            },
+            "timeout": {
+              "type": "number",
+              "description": "Seconds to wait before the command and everything it started are killed. Default 120; there is no upper limit."
+            }
+          },
+          "required": [
+            "command"
+          ]
+        }
+      }
+    }
+  ],
+  "stream": true,
+  "stream_options": {
+    "include_usage": true
+  },
+  "max_tokens": 4096,
+  "provider": {
+    "sort": "x"
+  }
+}

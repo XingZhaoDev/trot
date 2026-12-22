@@ -1,0 +1,36 @@
+{
+  "model": "gpt-6.2-sol",
+  "instructions": "You can run commands.",
+  "input": [
+    {
+      "role": "user",
+      "content": "Use the tool to list the files here. Say in a few words that you will."
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "name": "bash",
+      "description": "Run a command with bash and return its combined stdout and stderr, followed by its exit code and duration. Every call starts a new shell in the project directory, with no stdin. When the output is long, the middle is left out and the path of a file with the full output is given.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The command to run."
+          },
+          "timeout": {
+            "type": "number",
+            "description": "Seconds to wait before the command and everything it started are killed. Default 120; there is no upper limit."
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "strict": false
+    }
+  ],
+  "stream": true,
+  "store": false
+}
