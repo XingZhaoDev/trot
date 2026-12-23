@@ -66,6 +66,7 @@ trot                              # interactive; you can type while it works
 trot -p "fix the failing test"    # headless; only the last reply goes to stdout
 trot --resume                     # continue the latest session in this directory
 trot ctx --session ID ls          # look at a session's context yourself
+trot --json                       # for editors and other programs, see below
 ```
 
 A cost limit is checked before each model call, so the last call can go slightly over it.
@@ -73,6 +74,27 @@ A cost limit is checked before each model call, so the last call can go slightly
 Headless exit codes: 0 finished, 1 error, 2 setup problem, 3 stopped at a limit, 130 interrupted.
 
 A session lives in `~/.trot/sessions/<id>/`. The context as it was before every edit is kept in `~/.trot/archive/<id>/edits/`, for you. The model is not told about it, but without a sandbox nothing prevents it from looking there.
+
+## For programs
+
+`trot --json` is the interactive mode for another program, such as the VS Code extension in [editors/vscode](editors/vscode). It reads one JSON object per line on stdin and writes one per line on stdout.
+
+In: `{"type": "message", "text": "..."}`. A message that arrives during a run is added at the start of the next turn, as typed lines are in a terminal. The end of stdin ends the session once the current run is over. SIGINT stops the run, like Ctrl-C; SIGTERM ends the session.
+
+Out:
+
+| `type` | Fields | When |
+| --- | --- | --- |
+| `session` | `id`, `version`, `model`, `cwd`, `transcript` | Once, at the start |
+| `user` | `text` | A message from you was added to the conversation |
+| `text` | `text` | A piece of the model's reply, as it arrives |
+| `tool` | `command` | A command starts |
+| `result` | `text` | Its output, as the model sees it. A call that was not run has a result without a `tool` before it |
+| `notice` | `text` | Something trot tells you, such as a retry or a rolled back edit |
+| `meter` | `text` | The meter line, after every turn |
+| `done` | `status`, `text`, `detail` | A run ended. `status` is `done`, `error`, `interrupted`, `max_turns`, `max_cost` or `context_full`; `text` is the last reply; `detail` says why it stopped |
+
+Setup problems go to stderr with exit code 2, as in the other modes. Otherwise the exit code is 0 at the end of stdin and 130 when trot was told to quit.
 
 ## Develop
 

@@ -14,9 +14,13 @@ from trot.session import Prices, Session, user_message
 class Recorder(Events):
     def __init__(self):
         self.notices = []
+        self.users = []
 
     def notice(self, text):
         self.notices.append(text)
+
+    def user(self, text):
+        self.users.append(text)
 
 
 @pytest.fixture
@@ -76,6 +80,7 @@ def test_typed_messages_join_at_the_next_turn(make):
     agent, provider = make(run("true"), say("ok"), inbox=lambda: typed.pop(0))
     agent.run("go")
     assert user_message("also do this") in provider.requests[1]
+    assert agent.events.users == ["go", "also do this"]
 
 
 def test_retries_with_growing_waits(make):

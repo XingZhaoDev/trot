@@ -1,0 +1,115 @@
+{
+  "name": "trot",
+  "displayName": "trot",
+  "description": "A view for trot, the small coding agent harness. Commands run unsandboxed, as you.",
+  "version": "0.0.1",
+  "publisher": "local",
+  "license": "Apache-2.0",
+  "private": true,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI"
+  ],
+  "main": "./extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "trot",
+          "title": "trot",
+          "icon": "media/trot.svg"
+        }
+      ]
+    },
+    "views": {
+      "trot": [
+        {
+          "type": "webview",
+          "id": "trot.session",
+          "name": "Session"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "trot.newSession",
+        "title": "New Session",
+        "category": "trot",
+        "icon": "$(add)"
+      },
+      {
+        "command": "trot.resumeLatest",
+        "title": "Resume Latest Session",
+        "category": "trot",
+        "icon": "$(history)"
+      },
+      {
+        "command": "trot.resume",
+        "title": "Resume Session…",
+        "category": "trot"
+      },
+      {
+        "command": "trot.stop",
+        "title": "Stop",
+        "category": "trot",
+        "icon": "$(debug-stop)",
+        "enablement": "trot.running"
+      },
+      {
+        "command": "trot.openTranscript",
+        "title": "Open Transcript",
+        "category": "trot",
+        "icon": "$(go-to-file)",
+        "enablement": "trot.hasSession"
+      },
+      {
+        "command": "trot.setApiKey",
+        "title": "Set API Key…",
+        "category": "trot"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "trot.stop",
+          "when": "view == trot.session && trot.running",
+          "group": "navigation@1"
+        },
+        {
+          "command": "trot.newSession",
+          "when": "view == trot.session",
+          "group": "navigation@2"
+        },
+        {
+          "command": "trot.resumeLatest",
+          "when": "view == trot.session",
+          "group": "navigation@3"
+        },
+        {
+          "command": "trot.openTranscript",
+          "when": "view == trot.session && trot.hasSession",
+          "group": "navigation@4"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "trot",
+      "properties": {
+        "trot.path": {
+          "type": "string",
+          "default": "trot",
+          "markdownDescription": "The `trot` command. Give its full path if VS Code does not find it on the `PATH`, for example `~/.local/bin/trot`."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

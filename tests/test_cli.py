@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -284,6 +285,135 @@ def test_interactive_accepts_piped_input(server, trot):
     server.script = [say("ok")]
     result = trot(input="hi\n")
     assert result.returncode == 0 and "ok" in result.stdout and not result.stderr
+
+
+class Program:
+    """trot --json, as an editor runs it."""
+
+    def __init__(self, project, *args):
+        self.process = subprocess.Popen(
+            [*TROT, "--json", *args],
+            cwd=project,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        self.buffer = b""
+
+    def send(self, text):
+        self.write(json.dumps({"type": "message", "text": text}) + "\n")
+
+    def write(self, data):
+        self.process.stdin.write(data.encode())
+        self.process.stdin.flush()
+
+    def next(self, timeout=10):
+        deadline = time.monotonic() + timeout
+        while b"\n" not in self.buffer:
+            left = deadline - time.monotonic()
+            assert left > 0, f"no event after {self.buffer!r}"
+            if select.select([self.process.stdout], [], [], left)[0]:
+                data = os.read(self.process.stdout.fileno(), 65536)
+                assert data, "trot closed its output"
+                self.buffer += data
+        line, self.buffer = self.buffer.split(b"\n", 1)
+        return json.loads(line)
+
+    def until(self, kind):
+        """The events up to and including the next one of this type."""
+        events = [self.next()]
+        while events[-1]["type"] != kind:
+            events.append(self.next())
+        return events
+
+
+def kinds(events):
+    """The types of the events, with the chunks of one text counted once."""
+    types = []
+    for event in events:
+        if not (types and event["type"] == types[-1] == "text"):
+            types.append(event["type"])
+    return types
+
+
+def test_json_lines(server, project):
+    server.script = [
+        run("echo hi", text="Looking."),
+        say("Hello!"),
+        run("sleep 1.5"),
+        say("Saw it."),
+        run("echo started; sleep 60"),
+        say("Back."),
+    ]
+    program = Program(project)
+    start = program.next()
+    assert (start["type"], start["model"]) == ("session", "test/model")
+    assert Path(start["cwd"]).samefile(project) and Path(start["transcript"]).exists()
+
+    program.send("你好\nsecond line")
+    events = program.until("done")
+    assert kinds(events) == ["user", "text", "tool", "result", "meter", "text", "meter", "done"]
+    assert events[0] == {"type": "user", "text": "你好\nsecond line"}
+    assert server.requests[0][1]["content"] == "你好\nsecond line"
+    assert {"type": "tool", "command": "echo hi"} in events
+    assert [e for e in events if e["type"] == "result"][0]["text"].startswith("hi\n[exit code 0")
+    assert events[-1] == {"type": "done", "status": "done", "text": "Hello!", "detail": ""}
+
+    program.send("wait")
+    assert program.until("tool")[-1]["command"] == "sleep 1.5"
+    program.send("typed meanwhile")
+    events = program.until("done")
+    assert {"type": "user", "text": "typed meanwhile"} in events
+    assert {"role": "user", "content": "typed meanwhile"} in server.requests[3]
+
+    program.send("long")
+    program.until("tool")
+    time.sleep(0.5)
+    program.process.send_signal(signal.SIGINT)
+    events = program.until("done")
+    assert "interrupted by the user and killed" in events[-3]["text"]
+    done = events[-1]
+    assert (done["status"], done["detail"]) == ("interrupted", "interrupted by the user")
+
+    program.send("go on")
+    assert program.until("done")[-1]["text"] == "Back."
+    program.process.stdin.close()
+    assert program.process.wait(5) == 0
+    assert program.process.stderr.read() == b""
+
+
+def test_json_ignores_input_that_is_not_a_message(server, project):
+    server.script = [say("ok")]
+    program = Program(project)
+    program.next()
+    program.write('not json\n{"type": "stop"}\n\n{"type": "message", "text": " "}\n')
+    program.send("hi")
+    assert program.until("done")[0] == {"type": "user", "text": "hi"}
+    program.process.stdin.close()
+    assert program.process.wait(5) == 0
+    assert program.process.stderr.read().decode().count("ignored input") == 2
+
+
+def test_json_stops_when_nobody_reads(server, project):
+    server.script = [run("sleep 1"), say("unread")]
+    program = Program(project)
+    transcript = Path(program.next()["transcript"])
+    program.send("go")
+    program.until("tool")
+    program.process.stdout.close()
+    assert program.process.wait(10) == 130
+    assert b"Error" not in program.process.stderr.read()
+    tool = [m for m in json.loads(transcript.read_text()) if m["role"] == "tool"]
+    assert "[exit code 0" in tool[0]["content"]
+    assert len(server.requests) == 1
+
+
+def test_json_quits_when_terminated(server, project, trot):
+    program = Program(project)
+    program.next()
+    program.process.terminate()
+    assert program.process.wait(5) == 130
+    assert "not allowed with" in trot("--json", "-p", "x").stderr
 
 
 def test_output_cannot_control_the_terminal():

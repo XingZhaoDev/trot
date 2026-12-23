@@ -43,6 +43,9 @@ class Outcome:
 class Events:
     """What a user interface can show while the loop runs. Every method may be ignored."""
 
+    def user(self, text: str) -> None:
+        """A message from the user has been added to the conversation."""
+
     def text(self, chunk: str) -> None: ...
     def tool(self, command: str) -> None: ...
     def result(self, text: str) -> None: ...
@@ -80,6 +83,7 @@ class Agent:
         self._clock = time.monotonic()
         self.session.append(user_message(prompt))
         try:
+            self.events.user(prompt)
             while True:
                 outcome = self._turn()
                 if outcome:
@@ -116,6 +120,7 @@ class Agent:
             return self._stop("max_cost", f"reached max_cost_usd (${self.config.max_cost_usd:.2f})")
         for text in self.inbox():
             self.session.append(user_message(text))
+            self.events.user(text)
         try:
             messages = self.session.load()
         except TranscriptError as error:
@@ -232,8 +237,9 @@ class Agent:
                     self.config.max_output_bytes,
                 )
                 text, interrupted = result.text, result.interrupted
-            self.events.result(text)
+            # Saved before it is shown, so that a failing display cannot lose the output.
             self.session.append(tool_message(command.call_id, text))
+            self.events.result(text)
         return interrupted
 
     def _command_env(self) -> dict[str, str]:

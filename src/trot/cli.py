@@ -1,17 +1,19 @@
-"""The command line: interactive mode, headless mode (-p), and `trot ctx`."""
+"""The command line: interactive mode, headless mode (-p), JSON lines (--json), `trot ctx`."""
 
 from __future__ import annotations
 
 import argparse
 import codecs
+import json
 import os
 import queue
 import re
 import signal
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 from trot import __version__, ctx
 from trot.loop import Agent, Events, Outcome
@@ -76,35 +78,82 @@ class Screen(Events):
         self.line(f"[trot] {line}")
 
 
-class Typed:
-    """Lines typed by the user, collected in the background so that a run can use them.
+class JsonEvents(Events):
+    """Shows a run to another program, such as an editor: one JSON object per line."""
 
-    Reads the file descriptor directly: a thread waiting inside sys.stdin holds a lock that
+    def __init__(self, out: TextIO):
+        self.out = out
+        self.broken = False
+
+    def send(self, kind: str, **fields: Any) -> None:
+        if self.broken:
+            return
+        try:
+            # ASCII only, so that the encoding of the pipe does not matter.
+            print(json.dumps({"type": kind, **fields}), file=self.out, flush=True)
+        except (OSError, ValueError):
+            # Nobody reads any more: stop the run as if told to quit. Later writes, the
+            # one at exit included, go nowhere instead of failing again.
+            self.broken = True
+            try:
+                nowhere = os.open(os.devnull, os.O_WRONLY)
+                os.dup2(nowhere, self.out.fileno())
+                os.close(nowhere)
+            except (OSError, ValueError):
+                pass
+            told_to_quit.append(signal.SIGPIPE)
+            raise KeyboardInterrupt from None
+
+    def user(self, text: str) -> None:
+        self.send("user", text=text)
+
+    def text(self, chunk: str) -> None:
+        if chunk:
+            self.send("text", text=chunk)
+
+    def tool(self, command: str) -> None:
+        self.send("tool", command=command)
+
+    def result(self, text: str) -> None:
+        self.send("result", text=text)
+
+    def notice(self, text: str) -> None:
+        self.send("notice", text=text)
+
+    def meter(self, line: str) -> None:
+        self.send("meter", text=line)
+
+
+def read_lines(descriptor: int, put: Callable[[str | None], None]) -> None:
+    """Pass every line read from a file descriptor to put, and None at the end.
+
+    Reads the descriptor directly: a thread waiting inside sys.stdin holds a lock that
     makes Python abort at exit.
     """
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+    partial = ""
+    while True:
+        try:
+            data = os.read(descriptor, 65536)
+        except OSError:
+            data = b""
+        *lines, partial = (partial + decoder.decode(data)).split("\n")
+        for line in lines:
+            put(line)
+        if not data:
+            if partial:
+                put(partial)
+            put(None)
+            return
+
+
+class Typed:
+    """Lines typed by the user, collected in the background so that a run can use them."""
 
     def __init__(self, descriptor: int):
-        self.descriptor = descriptor
         self.lines: queue.Queue[str | None] = queue.Queue()
         self.ended = False
-        threading.Thread(target=self._read, daemon=True).start()
-
-    def _read(self) -> None:
-        decoder = codecs.getincrementaldecoder("utf-8")("replace")
-        partial = ""
-        while True:
-            try:
-                data = os.read(self.descriptor, 65536)
-            except OSError:
-                data = b""
-            *lines, partial = (partial + decoder.decode(data)).split("\n")
-            for line in lines:
-                self.lines.put(line)
-            if not data:
-                if partial:
-                    self.lines.put(partial)
-                self.lines.put(None)
-                return
+        threading.Thread(target=read_lines, args=(descriptor, self.lines.put), daemon=True).start()
 
     def _take(self, line: str | None) -> bool:
         if line is None or line.strip() == "/exit":
@@ -139,6 +188,64 @@ class Typed:
         return [text] if text else []
 
 
+class Received:
+    """Messages from another program, one JSON object per line: {"type": "message", "text": ...}.
+
+    Each is one message, however many lines its text has. The end of the input ends the
+    session once the current run is over, like Ctrl-D in a terminal.
+    """
+
+    def __init__(self, descriptor: int):
+        self.messages: queue.Queue[str | None] = queue.Queue()
+        self.ended = False
+        threading.Thread(target=read_lines, args=(descriptor, self._read), daemon=True).start()
+
+    def _read(self, line: str | None) -> None:
+        if line is None:
+            self.messages.put(None)
+            return
+        if not line.strip():
+            return
+        try:
+            data = json.loads(line)
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and data.get("type") == "message":
+            text = data.get("text")
+            if isinstance(text, str):
+                if text.strip():
+                    self.messages.put(text)
+                return
+        try:
+            print(f"trot: ignored input that is not a message: {line[:200]}", file=sys.stderr)
+        except (OSError, ValueError):
+            pass
+
+    def _take(self, text: str | None) -> bool:
+        if text is None:
+            self.ended = True
+        return not self.ended
+
+    def wait(self) -> str | None:
+        """The next message, or None at the end."""
+        if self.ended:
+            return None
+        text = self.messages.get()
+        return text if self._take(text) else None
+
+    def waiting(self) -> list[str]:
+        """Every message that arrived since the last look."""
+        texts = []
+        while not self.ended:
+            try:
+                text = self.messages.get_nowait()
+            except queue.Empty:
+                break
+            if self._take(text):
+                texts.append(text)
+        return texts
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="trot",
@@ -146,10 +253,16 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="`trot ctx --help` explains how to look at and edit a session's context.",
     )
     parser.add_argument("--version", action="version", version=f"trot {__version__}")
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "-p",
         "--prompt",
         help="headless: work on this prompt, print the last reply, exit; - reads it from stdin",
+    )
+    mode.add_argument(
+        "--json",
+        action="store_true",
+        help="for editors and other programs: messages in, events out, as JSON lines",
     )
     parser.add_argument("--model", help="model name, as the API knows it")
     parser.add_argument("--max-turns", type=int, metavar="N", help="model calls per session")
@@ -235,6 +348,45 @@ def run_interactive(session: Session) -> int:
     return EXIT_CODES["interrupted"] if told_to_quit else 0
 
 
+def run_json(session: Session) -> int:
+    events = JsonEvents(sys.stdout)
+    received = Received(sys.stdin.fileno())
+    agent = Agent(
+        session,
+        make_provider(session.config),
+        system_prompt(session, interactive=True),
+        events,
+        inbox=received.waiting,
+    )
+    try:
+        events.send(
+            "session",
+            id=session.id,
+            version=__version__,
+            model=session.config.model,
+            cwd=session.config.cwd,
+            transcript=str(session.transcript),
+        )
+    except KeyboardInterrupt:
+        return EXIT_CODES["interrupted"]
+    while not told_to_quit:
+        try:
+            prompt = received.wait()
+        except KeyboardInterrupt:
+            continue  # Nothing runs; being told to quit ends the loop.
+        if prompt is None:
+            break
+        try:
+            outcome = agent.run(prompt)
+        except KeyboardInterrupt:
+            outcome = Outcome("interrupted", agent.last_text, "interrupted by the user")
+        try:
+            events.send("done", status=outcome.status, text=outcome.text, detail=outcome.detail)
+        except KeyboardInterrupt:
+            pass
+    return EXIT_CODES["interrupted"] if told_to_quit else 0
+
+
 def report(screen: Screen, outcome: Outcome) -> None:
     if outcome.detail:
         screen.notice(f"stopped: {outcome.detail}")
@@ -261,6 +413,8 @@ def main(argv: list[str] | None = None) -> int:
         session = open_session(args)
         signal.signal(signal.SIGTERM, stop_on_signal)
         signal.signal(signal.SIGHUP, stop_on_signal)
+        if args.json:
+            return run_json(session)
         return run_interactive(session) if prompt is None else run_headless(session, prompt)
     except SessionError as error:
         print(f"trot: {error}", file=sys.stderr)
